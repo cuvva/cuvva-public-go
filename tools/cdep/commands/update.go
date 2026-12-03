@@ -43,15 +43,15 @@ func init() {
 
 // UpdateCmd is the initiator for the update command
 var UpdateCmd = &cobra.Command{
-	Use:   "update [type] [env] [services ...|all]",
+	Use:   "update [type] [env|nonprod] [services ...|all]",
 	Short: "Update the branch and commit for a selection of services, lambdas, or cloudfront distributions",
 	Long:  "Please read the README.md file",
 	Example: strings.Join([]string{
 		"update service avocado sms email -b extra-logging",
 		"update service avocado sms email -b extra-logging -c f1ec178befe6ed26ce9cec0aa419c763c203bc92",
-		"update service all sms email -c 1ed6fd7450031a5240584f8bbe8ec527f9020b5b",
+		"update service nonprod sms email -c 1ed6fd7450031a5240584f8bbe8ec527f9020b5b",
 		"update service avocado all",
-		"update service all all -b my-feature",
+		"update service nonprod all -b my-feature",
 		"update service avocado all --image go-services",
 		"update service prod email --prod",
 		"update lambda basil ltm-proxy",
@@ -140,7 +140,10 @@ var UpdateCmd = &cobra.Command{
 			return err
 		}
 
-		return a.Update(ctx, params, overruleChecks)
+		err = a.Update(ctx, params, overruleChecks)
+		warnDeprecatedEnvironment(params)
+
+		return err
 	},
 }
 

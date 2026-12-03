@@ -13,14 +13,18 @@ A CLI tool to deploy things to a specific environment. Covers both orchestrated 
 
 This tool is designed to speed up quick day-to-day updates, and is not meant to be all encompassing.
 
-`cdep update {type} {env|all} {...services|all}`
+`cdep update {type} {env|nonprod} {...services|all}`
 
 Supported types are `service`, `lambda`, `terra` and `agentcore`.
+
+Use `nonprod` as the environment to deploy to every nonprod environment. The `all` environment does the
+same but is deprecated, as it reads as if it included prod: cdep warns when you use it. `all` is still
+the way to select every service, as in `cdep u service avocado all`.
 
 For example:
 
 - `cdep u service avocado -b fix-it sms ltm email web-underwriter`
-- `cdep u service all sms`
+- `cdep u service nonprod sms` (sms in every nonprod environment)
 - `cdep u service avocado all -b fix-it` (every service in avocado whose build is ready)
 - `cdep u service avocado all --image go-services -b fix-it` (every service running the go-services image)
 - `cdep u lambda avocado -b fix-it marketing-consent stm-policy-sale`
@@ -63,12 +67,12 @@ Or with some flags
 
 A CLI tool to deploy web applications on a specific system/environment.
 
-`cdep update-web {type} {env|all} {...apps} <flags>`
+`cdep update-web {type} {env|nonprod} {...apps} <flags>`
 
 For example:
 
-- `cdep uw cf all website`
-- `cdep uw cf all website -b new-ppc-landing`
+- `cdep uw cf nonprod website`
+- `cdep uw cf nonprod website -b new-ppc-landing`
 - `cdep uw cf prod website --prod`
 
 Flags are:
@@ -84,14 +88,14 @@ This command sets every config file of that type in the environment, including `
 `master` at the latest commit (or the one given with `-c`). For services, files whose build isn't in
 ECR yet are skipped; see [Only services whose build is ready](#only-services-whose-build-is-ready).
 
-`cdep update-default {type} {env|all}`
+`cdep update-default {type} {env|nonprod}`
 
 For example
 
 - `cdep update-default lambdas avocado`
-- `cdep update-default services all`
+- `cdep update-default services nonprod`
 - `cdep update-default services avocado -c <40-char-hash>`
-- `cdep update-default services all --image go-services`
+- `cdep update-default services nonprod --image go-services`
 
 Flags are:
 

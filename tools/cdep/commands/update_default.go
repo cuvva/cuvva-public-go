@@ -47,10 +47,10 @@ var UpdateDefaultCmd = &cobra.Command{
 	Example: strings.Join([]string{
 		"update-default services avocado",
 		"update-default services avocado -c f1ec178befe6ed26ce9cec0aa419c763c203bc92",
-		"update-default services all --image go-services",
+		"update-default services nonprod --image go-services",
 		"update-default services avocado --image js-services --image js-quote",
-		"update-default services all --force",
-		"update-default lambda all",
+		"update-default services nonprod --force",
+		"update-default lambda nonprod",
 	}, "\n"),
 	Args: updateDefaultArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -121,7 +121,10 @@ var UpdateDefaultCmd = &cobra.Command{
 			return err
 		}
 
-		return a.UpdateDefault(ctx, params, overruleChecks)
+		err = a.UpdateDefault(ctx, params, overruleChecks)
+		warnDeprecatedEnvironment(params)
+
+		return err
 	},
 }
 
