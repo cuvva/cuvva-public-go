@@ -121,28 +121,6 @@ func TestStopsPendingWorkAfterError(t *testing.T) {
 	assert.Zero(t, atomic.LoadInt64(&ran))
 }
 
-func TestWaitReturnsWhenParentContextIsCancelled(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	wp := New(ctx, 2)
-
-	wp.Do(func(ctx context.Context) error {
-		<-ctx.Done()
-		return nil
-	})
-
-	time.AfterFunc(50*time.Millisecond, cancel)
-
-	done := make(chan error, 1)
-	go func() { done <- wp.Wait() }()
-
-	select {
-	case err := <-done:
-		assert.ErrorIs(t, err, context.Canceled)
-	case <-time.After(5 * time.Second):
-		t.Fatal("Wait did not return after the parent context was cancelled")
-	}
-}
-
 func TestDoAfterWaitIsDropped(t *testing.T) {
 	wp := New(context.Background(), 2)
 

@@ -2,21 +2,16 @@ package workerpool
 
 import (
 	"context"
-	"sync"
+	"sync/atomic"
+	"time"
 )
 
 type Worker struct {
-	ctx          context.Context
-	cancel       context.CancelFunc
-	err          *errorContainer
-	pendingTasks chan WorkerFunc
-
-	// tasks counts the tasks given to Do that have neither finished nor been dropped.
-	tasks sync.WaitGroup
-
-	// stopped is closed when Wait returns. It ends the workers and drops tasks not yet started.
-	stopped  chan struct{}
-	stopOnce sync.Once
+	ctx              context.Context
+	cancel           context.CancelFunc
+	err              *errorContainer
+	pendingTasks     chan WorkerFunc
+	activeOperations int64
 }
 
 type WorkerFunc func(context.Context) error
@@ -25,11 +20,11 @@ func New(ctx context.Context, workers int) *Worker {
 	cCtx, ctxCancel := context.WithCancel(ctx)
 
 	wrk := &Worker{
-		ctx:          cCtx,
-		cancel:       ctxCancel,
-		err:          &errorContainer{},
-		pendingTasks: make(chan WorkerFunc),
-		stopped:      make(chan struct{}),
+		ctx:              cCtx,
+		cancel:           ctxCancel,
+		err:              &errorContainer{},
+		pendingTasks:     make(chan WorkerFunc),
+		activeOperations: 0,
 	}
 	wrk.start(workers)
 	return wrk
@@ -38,20 +33,23 @@ func New(ctx context.Context, workers int) *Worker {
 func (w *Worker) start(numWorkers int) {
 	for i := 0; i < numWorkers; i++ {
 		go func() {
-			// blocks until there is a task or the pool stops
 			for {
 				select {
-				case fn := <-w.pendingTasks:
+				case fn, ok := <-w.pendingTasks:
+					if !ok {
+						return
+					}
+
 					if err := fn(w.ctx); err != nil {
-						// the first error stops the pool
 						w.err.AssignError(err)
 						w.cancel()
 					}
 
-					w.tasks.Done()
+					atomic.AddInt64(&w.activeOperations, -1)
 				case <-w.ctx.Done():
-					return
-				case <-w.stopped:
+					if w.ctx.Err() != nil {
+						w.err.AssignError(w.ctx.Err())
+					}
 					return
 				}
 			}
@@ -59,47 +57,61 @@ func (w *Worker) start(numWorkers int) {
 	}
 }
 
-// Do gives tasks to the pool and returns at once. A task starts as soon as a worker is free.
-// Tasks are dropped if the pool has stopped: after an error, after the context is cancelled,
-// or after Wait has returned.
 func (w *Worker) Do(fns ...WorkerFunc) {
 	for _, fn := range fns {
 		select {
 		case <-w.ctx.Done():
 			return
-		case <-w.stopped:
-			return
 		default:
+			atomic.AddInt64(&w.activeOperations, 1)
+			f := fn
+			go func() {
+				defer func() {
+					// If we couldn't send (channel closed), decrement the counter
+					if r := recover(); r != nil {
+						atomic.AddInt64(&w.activeOperations, -1)
+					}
+				}()
+				// Check context first before attempting to send
+				select {
+				case <-w.ctx.Done():
+					atomic.AddInt64(&w.activeOperations, -1)
+					return
+				default:
+					// Try to send, but handle panic if channel is closed
+					func() {
+						defer func() {
+							if r := recover(); r != nil {
+								atomic.AddInt64(&w.activeOperations, -1)
+							}
+						}()
+						select {
+						case <-w.ctx.Done():
+							atomic.AddInt64(&w.activeOperations, -1)
+							return
+						case w.pendingTasks <- f:
+							// Successfully sent
+						}
+					}()
+				}
+			}()
 		}
-
-		w.tasks.Add(1)
-
-		go func(fn WorkerFunc) {
-			select {
-			case w.pendingTasks <- fn:
-				// a worker has it, and marks it done
-			case <-w.ctx.Done():
-				w.tasks.Done()
-			case <-w.stopped:
-				w.tasks.Done()
-			}
-		}(fn)
 	}
 }
 
-// Wait blocks until every task that a worker started has returned, and returns the first error.
-// When a task returns an error or the context is cancelled, the tasks that have not started
-// are dropped and the running ones are told to stop through their context; Wait returns once
-// they have. Call it once, after the last call to Do.
 func (w *Worker) Wait() error {
-	defer w.stopOnce.Do(func() { close(w.stopped) })
+	defer close(w.pendingTasks)
 
-	w.tasks.Wait()
+	for {
+		select {
+		case <-w.ctx.Done():
+			return w.err.err
+		default:
+			if atomic.LoadInt64(&w.activeOperations) == 0 {
+				return w.err.err
+			}
 
-	if err := w.ctx.Err(); err != nil {
-		// a task's error, if there is one, is already recorded and is kept
-		w.err.AssignError(err)
+			time.Sleep(time.Millisecond)
+		}
 	}
-
-	return w.err.Err()
 }
