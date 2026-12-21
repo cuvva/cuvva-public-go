@@ -38,8 +38,7 @@ func New(ctx context.Context, workers int) *Worker {
 func (w *Worker) start(numWorkers int) {
 	for i := 0; i < numWorkers; i++ {
 		go func() {
-			// A worker with nothing to do blocks here. It must never poll: a pool with more
-			// workers than tasks would otherwise use a whole core for each spare worker.
+			// blocks until there is a task or the pool stops
 			for {
 				select {
 				case fn := <-w.pendingTasks:
@@ -98,7 +97,7 @@ func (w *Worker) Wait() error {
 	w.tasks.Wait()
 
 	if err := w.ctx.Err(); err != nil {
-		// keeps a task's error if there is one: the task's worker records it before it cancels
+		// a task's error, if there is one, is already recorded and is kept
 		w.err.AssignError(err)
 	}
 
