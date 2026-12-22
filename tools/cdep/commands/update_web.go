@@ -36,7 +36,7 @@ var UpdateWebCmd = &cobra.Command{
 	Short: "Update the deployment identifier for web applications ",
 	Long:  "Please read the README.md file",
 	Example: strings.Join([]string{
-		"update-web cloudfront all website",
+		"update-web cloudfront nonprod website",
 		"uw cf prod website --prod",
 		"uw cf prod website -b new-landing-page --prod",
 	}, "\n"),
@@ -74,7 +74,10 @@ var UpdateWebCmd = &cobra.Command{
 			return err
 		}
 
-		return a.UpdateWeb(ctx, params, overruleChecks)
+		err = a.UpdateWeb(ctx, params, overruleChecks)
+		warnDeprecatedEnvironment(params)
+
+		return err
 	},
 }
 

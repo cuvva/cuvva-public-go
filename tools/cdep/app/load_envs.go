@@ -4,13 +4,14 @@ import (
 	"os"
 	"path"
 
+	"github.com/cuvva/cuvva-public-go/tools/cdep"
 	log "github.com/sirupsen/logrus"
 )
 
 func (a App) LoadEnvs(repoPath, system, env string) (map[string]struct{}, error) {
 	envs := map[string]struct{}{}
 
-	if env != "all" {
+	if !cdep.IsAllEnvironments(env) {
 		log.Infof("loading single env (%s)", env)
 		envs[env] = struct{}{}
 
