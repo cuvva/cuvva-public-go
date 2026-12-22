@@ -3,6 +3,7 @@ package workerpool
 import (
 	"context"
 	"sync/atomic"
+	"time"
 )
 
 type Worker struct {
@@ -41,6 +42,7 @@ func (w *Worker) start(numWorkers int) {
 
 					if err := fn(w.ctx); err != nil {
 						w.err.AssignError(err)
+						w.cancel()
 					}
 
 					atomic.AddInt64(&w.activeOperations, -1)
@@ -49,10 +51,6 @@ func (w *Worker) start(numWorkers int) {
 						w.err.AssignError(w.ctx.Err())
 					}
 					return
-				default:
-					if w.err.err != nil {
-						w.cancel()
-					}
 				}
 			}
 		}()
@@ -112,6 +110,8 @@ func (w *Worker) Wait() error {
 			if atomic.LoadInt64(&w.activeOperations) == 0 {
 				return w.err.err
 			}
+
+			time.Sleep(time.Millisecond)
 		}
 	}
 }

@@ -3,6 +3,7 @@ package workerpool
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -93,4 +94,48 @@ func channelToSet(channel chan string) map[string]struct{} {
 	}
 
 	return responseSet
+}
+
+func TestStopsPendingWorkAfterError(t *testing.T) {
+	wp := New(context.Background(), 1)
+
+	var ran int64
+
+	wp.Do(func(ctx context.Context) error {
+		return errors.New("first error")
+	})
+
+	// the only worker is given the failing task first, so nothing else is running yet
+	time.Sleep(50 * time.Millisecond)
+
+	for i := 0; i < 20; i++ {
+		wp.Do(func(ctx context.Context) error {
+			atomic.AddInt64(&ran, 1)
+			return nil
+		})
+	}
+
+	err := wp.Wait()
+
+	assert.EqualError(t, err, "first error")
+	assert.Zero(t, atomic.LoadInt64(&ran))
+}
+
+func TestDoAfterWaitIsDropped(t *testing.T) {
+	wp := New(context.Background(), 2)
+
+	wp.Do(func(ctx context.Context) error { return nil })
+	assert.NoError(t, wp.Wait())
+
+	var ran int64
+
+	assert.NotPanics(t, func() {
+		wp.Do(func(ctx context.Context) error {
+			atomic.AddInt64(&ran, 1)
+			return nil
+		})
+	})
+
+	time.Sleep(50 * time.Millisecond)
+	assert.Zero(t, atomic.LoadInt64(&ran))
 }
