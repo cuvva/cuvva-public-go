@@ -6,10 +6,10 @@ import (
 )
 
 type Worker struct {
-	parent context.Context
-	ctx    context.Context
-	cancel context.CancelFunc
-	err    *errorContainer
+	ctx context.Context
+
+	// cancel stops the pool. The first error it is given is the one Wait returns.
+	cancel context.CancelCauseFunc
 
 	// slots holds one entry for each running task.
 	slots chan struct{}
@@ -20,15 +20,14 @@ type Worker struct {
 
 type WorkerFunc func(context.Context) error
 
+// New makes a pool that runs up to workers tasks at a time, and at least one.
 func New(ctx context.Context, workers int) *Worker {
-	cCtx, ctxCancel := context.WithCancel(ctx)
+	cCtx, ctxCancel := context.WithCancelCause(ctx)
 
 	return &Worker{
-		parent: ctx,
 		ctx:    cCtx,
 		cancel: ctxCancel,
-		err:    &errorContainer{},
-		slots:  make(chan struct{}, workers),
+		slots:  make(chan struct{}, max(workers, 1)),
 	}
 }
 
@@ -52,8 +51,7 @@ func (w *Worker) Do(fns ...WorkerFunc) {
 			defer w.freeSlot()
 
 			if err := fn(w.ctx); err != nil {
-				w.err.AssignError(err)
-				w.cancel()
+				w.cancel(err)
 			}
 		})
 	}
@@ -66,14 +64,10 @@ func (w *Worker) freeSlot() {
 
 // Wait blocks until every started task has returned, then stops the pool.
 // It returns the first task error, or the context's error if it was cancelled.
-// Call it after the last call to Do.
+// Call it once, after the last call to Do.
 func (w *Worker) Wait() error {
 	w.tasks.Wait()
-	w.cancel()
+	defer w.cancel(nil)
 
-	if err := w.parent.Err(); err != nil {
-		w.err.AssignError(err)
-	}
-
-	return w.err.err
+	return context.Cause(w.ctx)
 }

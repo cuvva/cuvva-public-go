@@ -105,9 +105,6 @@ func TestStopsPendingWorkAfterError(t *testing.T) {
 		return errors.New("first error")
 	})
 
-	// the only worker is given the failing task first, so nothing else is running yet
-	time.Sleep(50 * time.Millisecond)
-
 	for i := 0; i < 20; i++ {
 		wp.Do(func(ctx context.Context) error {
 			atomic.AddInt64(&ran, 1)
@@ -136,7 +133,6 @@ func TestDoAfterWaitIsDropped(t *testing.T) {
 		})
 	})
 
-	time.Sleep(50 * time.Millisecond)
 	assert.Zero(t, atomic.LoadInt64(&ran))
 }
 
@@ -222,4 +218,23 @@ func TestDoBlocksUntilAWorkerIsFree(t *testing.T) {
 	<-queued
 
 	assert.NoError(t, wp.Wait())
+}
+
+func TestRunsTasksWithLessThanOneWorker(t *testing.T) {
+	for _, workers := range []int{0, -1} {
+		done := make(chan error, 1)
+
+		go func() {
+			wp := New(context.Background(), workers)
+			wp.Do(func(ctx context.Context) error { return nil })
+			done <- wp.Wait()
+		}()
+
+		select {
+		case err := <-done:
+			assert.NoError(t, err)
+		case <-time.After(time.Second):
+			t.Fatalf("pool with %d workers did not run its task", workers)
+		}
+	}
 }
