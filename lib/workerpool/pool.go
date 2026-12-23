@@ -2,116 +2,54 @@ package workerpool
 
 import (
 	"context"
-	"sync/atomic"
+
+	"golang.org/x/sync/errgroup"
 )
 
 type Worker struct {
-	ctx              context.Context
-	cancel           context.CancelFunc
-	err              *errorContainer
-	pendingTasks     chan WorkerFunc
-	activeOperations int64
+	parentCtx context.Context
+	ctx       context.Context
+	group     *errgroup.Group
 }
 
 type WorkerFunc func(context.Context) error
 
+// New makes a pool that runs up to N (workers) tasks at a time, and at least one.
 func New(ctx context.Context, workers int) *Worker {
-	cCtx, ctxCancel := context.WithCancel(ctx)
+	g, gCtx := errgroup.WithContext(ctx)
+	g.SetLimit(max(workers, 1))
 
-	wrk := &Worker{
-		ctx:              cCtx,
-		cancel:           ctxCancel,
-		err:              &errorContainer{},
-		pendingTasks:     make(chan WorkerFunc),
-		activeOperations: 0,
-	}
-	wrk.start(workers)
-	return wrk
-}
-
-func (w *Worker) start(numWorkers int) {
-	for i := 0; i < numWorkers; i++ {
-		go func() {
-			for {
-				select {
-				case fn, ok := <-w.pendingTasks:
-					if !ok {
-						return
-					}
-
-					if err := fn(w.ctx); err != nil {
-						w.err.AssignError(err)
-					}
-
-					atomic.AddInt64(&w.activeOperations, -1)
-				case <-w.ctx.Done():
-					if w.ctx.Err() != nil {
-						w.err.AssignError(w.ctx.Err())
-					}
-					return
-				default:
-					if w.err.err != nil {
-						w.cancel()
-					}
-				}
-			}
-		}()
+	return &Worker{
+		parentCtx: ctx,
+		ctx:       gCtx,
+		group:     g,
 	}
 }
 
+// Do starts each task as soon as a worker is free, and blocks until then.
+// Tasks are dropped once the pool has stopped: after a task returns an error,
+// after the context is cancelled, or after Wait has returned.
 func (w *Worker) Do(fns ...WorkerFunc) {
 	for _, fn := range fns {
-		select {
-		case <-w.ctx.Done():
+		if w.ctx.Err() != nil {
 			return
-		default:
-			atomic.AddInt64(&w.activeOperations, 1)
-			f := fn
-			go func() {
-				defer func() {
-					// If we couldn't send (channel closed), decrement the counter
-					if r := recover(); r != nil {
-						atomic.AddInt64(&w.activeOperations, -1)
-					}
-				}()
-				// Check context first before attempting to send
-				select {
-				case <-w.ctx.Done():
-					atomic.AddInt64(&w.activeOperations, -1)
-					return
-				default:
-					// Try to send, but handle panic if channel is closed
-					func() {
-						defer func() {
-							if r := recover(); r != nil {
-								atomic.AddInt64(&w.activeOperations, -1)
-							}
-						}()
-						select {
-						case <-w.ctx.Done():
-							atomic.AddInt64(&w.activeOperations, -1)
-							return
-						case w.pendingTasks <- f:
-							// Successfully sent
-						}
-					}()
-				}
-			}()
 		}
+
+		w.group.Go(func() error {
+			if w.ctx.Err() != nil {
+				return nil
+			}
+			return fn(w.ctx)
+		})
 	}
 }
 
+// Wait blocks until every started task has returned, then stops the pool.
+// It returns the first task error, or the parent context's error if it was cancelled.
+// Call it after the last call to Do - calling Do while Wait is running is unsafe.
 func (w *Worker) Wait() error {
-	defer close(w.pendingTasks)
-
-	for {
-		select {
-		case <-w.ctx.Done():
-			return w.err.err
-		default:
-			if atomic.LoadInt64(&w.activeOperations) == 0 {
-				return w.err.err
-			}
-		}
+	if err := w.group.Wait(); err != nil {
+		return err
 	}
+	return context.Cause(w.parentCtx)
 }
