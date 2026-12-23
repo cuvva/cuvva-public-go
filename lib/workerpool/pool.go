@@ -44,12 +44,12 @@ func (w *Worker) Do(fns ...WorkerFunc) {
 		}
 
 		if w.ctx.Err() != nil {
-			<-w.slots
+			w.freeSlot()
 			return
 		}
 
 		w.tasks.Go(func() {
-			defer func() { <-w.slots }()
+			defer w.freeSlot()
 
 			if err := fn(w.ctx); err != nil {
 				w.err.AssignError(err)
@@ -57,6 +57,11 @@ func (w *Worker) Do(fns ...WorkerFunc) {
 			}
 		})
 	}
+}
+
+// freeSlot lets the next task start.
+func (w *Worker) freeSlot() {
+	<-w.slots
 }
 
 // Wait blocks until every started task has returned, then stops the pool.
