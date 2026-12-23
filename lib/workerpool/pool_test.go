@@ -238,3 +238,12 @@ func TestRunsTasksWithLessThanOneWorker(t *testing.T) {
 		}
 	}
 }
+
+func TestSecondWaitReturnsTheSameResult(t *testing.T) {
+	wp := New(context.Background(), 2)
+
+	wp.Do(func(ctx context.Context) error { return nil })
+
+	assert.NoError(t, wp.Wait())
+	assert.NoError(t, wp.Wait())
+}

@@ -2,32 +2,27 @@ package workerpool
 
 import (
 	"context"
-	"sync"
+
+	"golang.org/x/sync/errgroup"
 )
 
 type Worker struct {
-	ctx context.Context
-
-	// cancel stops the pool. The first error it is given is the one Wait returns.
-	cancel context.CancelCauseFunc
-
-	// slots holds one entry for each running task.
-	slots chan struct{}
-
-	// tasks counts the running tasks.
-	tasks sync.WaitGroup
+	parentCtx context.Context
+	ctx       context.Context
+	group     *errgroup.Group
 }
 
 type WorkerFunc func(context.Context) error
 
 // New makes a pool that runs up to workers tasks at a time, and at least one.
 func New(ctx context.Context, workers int) *Worker {
-	cCtx, ctxCancel := context.WithCancelCause(ctx)
+	g, gCtx := errgroup.WithContext(ctx)
+	g.SetLimit(max(workers, 1))
 
 	return &Worker{
-		ctx:    cCtx,
-		cancel: ctxCancel,
-		slots:  make(chan struct{}, max(workers, 1)),
+		parentCtx: ctx,
+		ctx:       gCtx,
+		group:     g,
 	}
 }
 
@@ -36,38 +31,26 @@ func New(ctx context.Context, workers int) *Worker {
 // after the context is cancelled, or after Wait has returned.
 func (w *Worker) Do(fns ...WorkerFunc) {
 	for _, fn := range fns {
-		select {
-		case w.slots <- struct{}{}:
-		case <-w.ctx.Done():
-			return
-		}
-
 		if w.ctx.Err() != nil {
-			w.freeSlot()
 			return
 		}
 
-		w.tasks.Go(func() {
-			defer w.freeSlot()
-
-			if err := fn(w.ctx); err != nil {
-				w.cancel(err)
+		w.group.Go(func() error {
+			if w.ctx.Err() != nil {
+				return nil
 			}
+
+			return fn(w.ctx)
 		})
 	}
 }
 
-// freeSlot lets the next task start.
-func (w *Worker) freeSlot() {
-	<-w.slots
-}
-
 // Wait blocks until every started task has returned, then stops the pool.
-// It returns the first task error, or the context's error if it was cancelled.
-// Call it once, after the last call to Do.
+// It returns the first task error, or the parent context's error if it was cancelled.
 func (w *Worker) Wait() error {
-	w.tasks.Wait()
-	defer w.cancel(nil)
+	if err := w.group.Wait(); err != nil {
+		return err
+	}
 
-	return context.Cause(w.ctx)
+	return context.Cause(w.parentCtx)
 }
