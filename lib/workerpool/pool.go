@@ -47,6 +47,7 @@ func (w *Worker) Do(fns ...WorkerFunc) {
 
 // Wait blocks until every started task has returned, then stops the pool.
 // It returns the first task error, or the parent context's error if it was cancelled.
+// Call it after the last call to Do - calling Do while Wait is running is unsafe.
 func (w *Worker) Wait() error {
 	if err := w.group.Wait(); err != nil {
 		return err
