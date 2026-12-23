@@ -48,17 +48,14 @@ func (w *Worker) Do(fns ...WorkerFunc) {
 			return
 		}
 
-		w.tasks.Add(1)
-
-		go func(fn WorkerFunc) {
-			defer w.tasks.Done()
+		w.tasks.Go(func() {
 			defer func() { <-w.slots }()
 
 			if err := fn(w.ctx); err != nil {
 				w.err.AssignError(err)
 				w.cancel()
 			}
-		}(fn)
+		})
 	}
 }
 
