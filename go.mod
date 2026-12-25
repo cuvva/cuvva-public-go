@@ -11,7 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.17.33
 	github.com/aws/aws-sdk-go-v2/service/sts v1.30.8
 	github.com/blang/semver v3.5.1+incompatible
-	github.com/go-chi/chi/v5 v5.0.7
+	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-redis/redis v6.15.9+incompatible
 	github.com/hashicorp/go-tfe v0.24.0
 	github.com/jackc/pgconn v1.12.1
